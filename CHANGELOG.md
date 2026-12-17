@@ -4,6 +4,286 @@ All changes and modifications made to the project are documented here in reverse
 
 ---
 
+## [2026-12-17] — Sound Manager
+
+### New File: `sound.js`
+
+A centralized `SoundManager` class that loads, manages, and plays all game audio.
+
+**Audio files (`asset/audio/`):**
+
+| File | Event |
+|---|---|
+| `shoot.mp3` | Default projectile fired (no active power-up) |
+| `pierce.mp3` | Projectile fired with **pierce** variant active |
+| `split.mp3` | Projectile fired with **split** variant active |
+| `big.mp3` | Projectile fired with **bigger** variant active |
+| `dash.mp3` | Player dashes (Shift key) |
+| `enemy boom.mp3` | Enemy fully destroyed |
+| `power up.mp3` | Player picks up a power-up sphere |
+| `death.mp3` | Player is hit — game over |
+
+**`SoundManager` class:**
+
+- All 8 files preloaded via `new Audio()` with `preload = 'auto'`
+- `_play(key)` clones the audio node before playing — allows multiple overlapping sounds (e.g. rapid fire) without cutoff
+- `playShoot()` selects the correct variant sound using the same priority order as the crosshair: **pierce → split → bigger → default**
+- `volume` property (default `0.6`) applied to every clone at play time
+- Autoplay policy errors are silently caught so a blocked sound never crashes the game
+- `soundManager` singleton exported for use across all files
+
+**Where each sound is called:**
+
+| Call site | File | Method |
+|---|---|---|
+| Mouse click (fire) | `index.js` | `soundManager.playShoot()` |
+| Enemy fully destroyed | `index.js` | `soundManager.playEnemyBoom()` |
+| Player hit (game over) | `index.js` | `soundManager.playDeath()` |
+| Power-up collected | `powerup.js` | `soundManager.playPowerUp()` |
+| Dash launched | `player.js` | `soundManager.playDash()` |
+
+**`index.html`** — `sound.js` added to load order between `cursor.js` and `index.js`:
+
+```html
+<script src="./cursor.js"></script>
+<script src="./sound.js"></script>
+<script src="./index.js"></script>
+```
+
+---
+
+## [2026-12-17] — Canvas Crosshair with Beat Effect & Power-Up Color Variants
+
+### New File: `cursor.js`
+
+Replaced the CSS cursor with a fully canvas-drawn crosshair, giving complete control over animation and color swapping.
+
+**New Assets used:**
+| File | Variant |
+|---|---|
+| `crosshair.png` | Default (no active power-up) |
+| `crosshairRED.png` | Pierce — projectiles pass through enemies |
+| `crosshairGreen.png` | Split — projectiles split into 3 |
+| `crosshairYellow.png` | Bigger — increased projectile size |
+
+**`GameCursor` class:**
+
+- All four images preloaded via `new Image()` at module level
+- `_currentImage()` selects the active image using priority order: **pierce → split → bigger → default** — if two power-ups are active, the first in that order wins
+- `draw()` — called every frame as the last draw call in `animate()` so the crosshair always renders on top of everything. Draws the current image centered on `mouse.x/y` at the computed scale
+- `beat()` — triggers a quick expand-and-contract pulse. Scale peaks at **1.35×** using a `Math.sin(progress * Math.PI)` curve over **120ms**, giving a smooth pop then snap-back feel
+- `gameCursor` singleton exported for use by `index.js`
+
+---
+
+### Modified: `index.js`
+
+| What changed | Detail |
+|---|---|
+| `gameCursor.draw()` | Added as the last statement inside `animate()` — draws on top of all game objects |
+| `gameCursor.beat()` | Called at the top of the `click` handler — triggers the beat before projectile logic runs |
+
+---
+
+### Modified: `index.html`
+
+| What changed | Before | After |
+|---|---|---|
+| Canvas `cursor` CSS | `url('./crosshair.png') 30 30, crosshair` | `none` — cursor hidden, canvas-drawn crosshair takes over |
+| Script load order | `powerup.js → index.js` | `powerup.js → cursor.js → index.js` |
+
+---
+
+## [2026-12-17] — Spaceship Sprite & Crosshair Cursor
+
+### New Assets
+- `spaceship.png` — 60×60 px player sprite, drawn pointing right (→)
+- `crosshair.png` — 60×60 px custom cursor image, centered hotspot
+
+### Modified: `player.js`
+
+**Sprite rendering:**
+- `shipImage` preloaded at module level via `new Image()` so it's ready before the first frame
+- `draw()` now uses `c.save()` → `c.translate(this.x, this.y)` → `c.rotate(angle)` → `c.drawImage()` → `c.restore()` to render the sprite rotated toward the cursor each frame
+- Sprite drawn at **40×40 px** centered on the player position (`-half, -half` offset)
+- Angle calculated using `Math.atan2(mouse.y - this.y, mouse.x - this.x)` — reads the global `mouse` object from `index.js`
+- Fallback white circle drawn if the image hasn't loaded yet
+- `_drawCooldownArc()` called after `c.restore()` so the arc stays upright and is not affected by the sprite rotation
+- Cooldown arc radius updated from `radius + 5` to `spriteSize / 2 + 6` to ring the sprite correctly
+- Neutral dash (no movement key held) now fires **toward the cursor** instead of fixed upward
+
+### Modified: `index.js`
+
+- Global `mouse` object added: `{ x: 0, y: 0 }`
+- `mousemove` listener maps `event.clientX/Y` through `getBoundingClientRect()` scale into canvas coordinates and stores the result in `mouse` — consistent with the same scaling used in the click handler
+
+### Modified: `index.html`
+
+- Canvas `cursor` CSS property set to `crosshair.png` with hotspot `30 30` (center of the 60×60 image)
+- Falls back to the system `crosshair` cursor if the image fails to load
+
+```css
+canvas {
+    cursor: url('./crosshair.png') 30 30, crosshair;
+}
+```
+
+---
+
+## [2026-12-17] — Responsiveness Fix: Coordinate Mapping & Resize Behaviour
+
+### Modified: `index.js`
+
+**Problem 1 — click coordinates were wrong after browser zoom/resize**
+
+`event.clientX/Y` are CSS pixel coordinates. When the browser is zoomed or the window is resized, those values no longer map 1:1 onto canvas internal coordinates, causing projectiles to fire in the wrong direction.
+
+Fixed by mapping mouse position through `getBoundingClientRect()` before computing the shoot angle:
+
+```js
+const rect   = canvas.getBoundingClientRect()
+const scaleX = canvas.width  / rect.width
+const scaleY = canvas.height / rect.height
+const mouseX = (event.clientX - rect.left) * scaleX
+const mouseY = (event.clientY - rect.top)  * scaleY
+```
+
+This correctly translates CSS pixel coordinates into canvas space at any zoom level or window size.
+
+**Problem 2 — player was teleported to canvas centre on every resize**
+
+The previous resize handler forced `player.x = canvas.width / 2` and `player.y = canvas.height / 2` unconditionally, snapping the player away from wherever they were on the map.
+
+Fixed by preserving the player's **proportional position** across the resize:
+
+```js
+const ratioX = player.x / canvas.width
+const ratioY = player.y / canvas.height
+// ... resize canvas ...
+player.x = ratioX * canvas.width
+player.y = ratioY * canvas.height
+```
+
+If the player was 30% from the left before the resize, they remain 30% from the left after.
+
+**Other changes in this session:**
+
+| What changed | Detail |
+|---|---|
+| `centreX()` / `centreY()` helpers | Added as functions so canvas centre always reads current dimensions |
+| Frozen `const x / y` removed | Replaced with `centreX()` / `centreY()` calls in `init()` and initial player spawn |
+| `overflow: hidden` on `body` | Added to `index.html` to suppress scrollbars during resize |
+| `display: block` on `canvas` | Added to `index.html` to remove the default inline element bottom gap |
+
+---
+
+## [2026-12-17] — Power-Up System
+
+### New File: `powerup.js`
+
+A self-contained power-up system covering spawning, pickup, effect stacking, and the in-game HUD indicator.
+
+**Constants:**
+
+| Name | Value | Purpose |
+|---|---|---|
+| `POWERUP_VARIANTS.PIERCE` | `'pierce'` | Projectiles pass through enemies |
+| `POWERUP_VARIANTS.SPLIT` | `'split'` | Each shot fires 3 projectiles spread ±20° |
+| `POWERUP_VARIANTS.BIGGER` | `'bigger'` | Projectile radius increased from 5 → 14 |
+| `VARIANT_COLORS` | red / green / gold | Per-variant colour used on the sphere and HUD |
+
+**`PowerUp` class — the collectible sphere:**
+- Spawns at a random map position with a random variant
+- Pulses in size using `Math.sin` on `performance.now()` to create a breathing effect
+- Draws an outer glow ring, a coloured core, and a bright inner highlight dot
+- `collected` flag signals the manager to remove it from the array
+
+**`PowerUpManager` class:**
+
+- `start()` — begins the recursive spawn timer (random delay 10 – 20 s)
+- `stop()` / `reset()` — clears timers, arrays, and active effects (called on game restart via `init()`)
+- `update(player)` — called every frame: expires elapsed effects, draws all spawned spheres, checks player pickup collision, calls `_drawHUD()`
+- `_collect(powerUp, now)`:
+  - If the variant is **already active**, extends its remaining duration by another 10 s
+  - If the variant is **new**, adds it to `active` as a fresh 10 s stack alongside any other active variants
+- `has(variant)` / `isPierce` / `isSplit` / `isBigger` — queried by the shoot handler each click
+
+**HUD (`_drawHUD`):**
+- Three small arc indicators positioned top-left of the screen, one per variant
+- Each shows a draining arc (clockwise, matches remaining duration) in the variant's colour
+- Dim background ring when inactive, bright arc + centre dot when active
+- A single-letter label (P / S / B) inside each indicator — no numbers
+
+---
+
+### Modified: `index.js`
+
+| What changed | Detail |
+|---|---|
+| `powerUpManager` declared | `let powerUpManager = new PowerUpManager()` alongside other game state |
+| `init()` | Calls `powerUpManager.reset()` to clear effects and restart spawn timer on new game |
+| `animate()` | Calls `powerUpManager.update(player)` each frame after `player.update()` |
+| Projectile–enemy collision | Added `if (!projectile.pierce)` guard before both `projectiles.splice()` calls — pierce projectiles keep flying after hitting an enemy |
+| Shoot handler (`click`) | Rewritten to read `powerUpManager.isBigger / isSplit / isPierce` and produce the appropriate projectile(s): bigger radius + gold colour, 3-way split at ±20° spread, or pierce flag on the projectile object |
+
+**Stacking behaviour in the shoot handler:**
+Effects combine multiplicatively — if both `split` and `bigger` are active, all three spread projectiles are large and gold. If `pierce` is also active, all three pass through enemies.
+
+---
+
+### Modified: `index.html`
+
+Added `powerup.js` between `enemy.js` and `index.js`:
+
+```html
+<script src="./player.js"></script>
+<script src="./enemy.js"></script>
+<script src="./powerup.js"></script>
+<script src="./index.js"></script>
+```
+
+---
+
+## [2026-12-17] — Dash Skill & Cooldown Indicator
+
+### Modified: `player.js`
+
+Added a dash skill that lets the player briefly burst in the current movement direction to dodge incoming enemies.
+
+**New properties on `Player`:**
+
+| Property | Value | Purpose |
+|---|---|---|
+| `dashSpeed` | `18` | Velocity magnitude during the dash burst |
+| `dashDuration` | `120` ms | How long the burst lasts |
+| `dashCooldown` | `5000` ms | Time before dash can be used again |
+| `dashActive` | `false` | Whether a dash is currently in progress |
+| `dashVelocity` | `{ x, y }` | Computed direction vector for the burst |
+| `_dashStartTime` | `null` | Timestamp when the current dash began |
+| `_lastDashTime` | `-Infinity` | Timestamp of the last dash (ready at game start) |
+
+**New method — `dash(dirX, dirY)`:**
+- Checks cooldown using `performance.now()` — does nothing if still on cooldown
+- Normalises the direction vector so diagonal dashes are not faster than cardinal ones
+- Sets `dashActive`, stores the burst velocity, and records `_lastDashTime`
+
+**Updated method — `update()`:**
+- While `dashActive` is `true` and within `dashDuration`, the dash velocity overrides normal movement
+- Once the burst expires, `dashActive` is cleared and normal movement resumes
+
+**New private method — `_drawCooldownArc()`:**
+- Drawn as a thin arc orbiting the player circle, 5 px outside the radius
+- Fills clockwise from the top of the circle as the cooldown recovers
+- **Blue** (`rgba(100, 180, 255, 0.75)`) while recharging
+- **White** (`rgba(255, 255, 255, 0.85)`) when fully charged and ready
+
+**Input — `Shift` key:**
+- Reads the current held movement keys to determine dash direction
+- If no movement key is held, dashes upward as a neutral fallback
+- Added inside the existing `keydown` listener
+
+---
+
 ## [2026-12-17] — Homing Enemy Refactor
 
 ### New File: `enemy.js`
@@ -123,10 +403,17 @@ Added `player.js` as a script tag **before** `index.js` so the `Player` class an
 
 ```
 Canvas/Game/
-├── index.html     — Game entry point, UI layout, script loading
-├── index.js       — Core game loop, projectiles, particles, scoring
-├── player.js      — Player class, movement logic, keyboard input handling
-└── enemy.js       — Enemy class, homing movement logic
+├── index.html          — Game entry point, UI layout, script loading
+├── index.js            — Core game loop, projectiles, particles, scoring
+├── player.js           — Player class, movement logic, keyboard input, dash skill
+├── enemy.js            — Enemy class, homing movement logic
+├── powerup.js          — Power-up spawning, pickup, effect stacking, HUD indicators
+├── cursor.js           — Canvas crosshair, beat effect on click, power-up color variants
+├── spaceship.png       — Player sprite (60×60, points up)
+├── crosshair.png       — Default crosshair cursor (60×60)
+├── crosshairRED.png    — Pierce variant crosshair (60×60)
+├── crosshairGreen.png  — Split variant crosshair (60×60)
+└── crosshairYellow.png — Bigger variant crosshair (60×60)
 ```
 
 ---
