@@ -7,6 +7,36 @@ const c = canvas.getContext('2d')
 canvas.width = innerWidth
 canvas.height = innerHeight
 
+// Global mouse position in canvas coordinates — read by player.js for rotation
+const mouse = { x: 0, y: 0 }
+
+window.addEventListener('mousemove', (event) => {
+    const rect   = canvas.getBoundingClientRect()
+    const scaleX = canvas.width  / rect.width
+    const scaleY = canvas.height / rect.height
+    mouse.x = (event.clientX - rect.left) * scaleX
+    mouse.y = (event.clientY - rect.top)  * scaleY
+})
+
+// Always read current canvas centre — used by init() and the resize handler
+function centreX() { return canvas.width  / 2 }
+function centreY() { return canvas.height / 2 }
+
+// Resize: update canvas dimensions, keep player clamped within new bounds
+window.addEventListener('resize', () => {
+    // Preserve player's relative position proportionally
+    const ratioX = player ? player.x / canvas.width  : 0.5
+    const ratioY = player ? player.y / canvas.height : 0.5
+
+    canvas.width  = innerWidth
+    canvas.height = innerHeight
+
+    if (player) {
+        player.x = ratioX * canvas.width
+        player.y = ratioY * canvas.height
+    }
+})
+
 const scoreEl = document.querySelector('#scoreEl')
 const startgameBtn = document.querySelector('#startGameBtn')
 const modalEl = document.querySelector('#modalEl')
@@ -74,19 +104,18 @@ class Particle{
 }
 
 
-const x = canvas.width / 2
-const y = canvas.height / 2
-
-let player = new Player(x, y, 10, 'white')
+let player = new Player(centreX(), centreY(), 10, 'white')
 let projectiles = []
 let enemies = []
 let particles = []
+let powerUpManager = new PowerUpManager()
 
 function init(){
- player = new Player(x, y, 10, 'white')
+ player = new Player(centreX(), centreY(), 10, 'white')
  projectiles = []
  enemies = []
  particles = []
+ powerUpManager.reset()
 
  score = 0
  scoreEl.innerHTML = score
@@ -122,6 +151,7 @@ function animate(){
     c.fillStyle = 'rgba(0,0,0,0.1)'
     c.fillRect(0,0,canvas.width, canvas.height)
     player.update()
+    powerUpManager.update(player)
     particles.forEach((particle, index) => {
         if(particle.alpha <= 0){
                 particles.splice(index, 1)
@@ -162,6 +192,7 @@ function animate(){
 
                  if(dist - enemy.radius - player.radius < 1){
                         cancelAnimationFrame(animationId)
+                        soundManager.playDeath()
                         modalEl.style.display = 'flex'
                         bigscoreEl.innerHTML = score
                     }
@@ -169,88 +200,101 @@ function animate(){
 
                     // projectile and enemy collision
                     projectiles.forEach((projectile, projectileIndex) => {
-                   const dist=  Math.hypot(
-                    projectile.x - enemy.x, projectile.y - enemy.y)
+                        const dist = Math.hypot(
+                            projectile.x - enemy.x, projectile.y - enemy.y)
 
-                    if(dist - enemy.radius - projectile.radius < 1)
-                        {
+                        if (dist - enemy.radius - projectile.radius < 1) {
 
                             score += 100
                             scoreEl.innerHTML = score
 
-
-                            //explosions effects
+                            // explosion effects
                             for (let i = 0; i < enemy.radius * 2; i++) {
                                 particles.push(
                                     new Particle(
                                         projectile.x, projectile.y, Math.random() * 2, enemy.color,
-                                         {
-                                            x:( Math.random() - 0.5) * (Math.random() * 8),
-                                            y:( Math.random() - 0.5) * (Math.random() * 8)
-                                        } 
+                                        {
+                                            x: (Math.random() - 0.5) * (Math.random() * 8),
+                                            y: (Math.random() - 0.5) * (Math.random() * 8)
+                                        }
                                     ))
-                                
                             }
 
-                        if (enemy.radius - 10 > 5)
-                            {
-
-                                 score += 100
+                            if (enemy.radius - 10 > 5) {
+                                score += 100
                                 scoreEl.innerHTML = score
 
-                                gsap.to(enemy,{
-                                    radius: enemy.radius - 10
-                                })
+                                gsap.to(enemy, { radius: enemy.radius - 10 })
 
-                                 score += 250
+                                score += 250
                                 scoreEl.innerHTML = score
 
+                                // Pierce: projectile keeps flying through shrunk enemies
+                                if (!projectile.pierce) {
+                                    setTimeout(() => { projectiles.splice(projectileIndex, 1) }, 0)
+                                }
+                            } else {
                                 setTimeout(() => {
-                                projectiles.splice(projectileIndex, 1)
-                                }, 0);
-
-                            } else{
-                        setTimeout(() => {
-                        enemies.splice(index, 1)
-                        projectiles.splice(projectileIndex, 1)
-                        }, 0);
+                                    enemies.splice(index, 1)
+                                    soundManager.playEnemyBoom()
+                                    // Pierce: only remove projectile when enemy is fully destroyed
+                                    if (!projectile.pierce) {
+                                        projectiles.splice(projectileIndex, 1)
+                                    }
+                                }, 0)
+                            }
                         }
-                    }
-                })
+                    })
           
 
         });
  
-
+    // Draw crosshair on top of everything
+    gameCursor.draw()
 }
 
 
-addEventListener('click', (event) =>
-    {
-        console.log(projectiles)
-    const angle = Math.atan2(
-        event.clientY - player.y,
-        event.clientX - player.x
-     )
-    //  console.log(angle)
+addEventListener('click', (event) => {
+    // Trigger crosshair beat effect and shoot sound
+    gameCursor.beat()
+    soundManager.playShoot()
 
-     const velocity ={
-        x: Math.cos(angle) * 5,
-        y: Math.sin(angle) * 5
-    
-    
+    // Map mouse position from CSS pixels into canvas coordinate space
+    const rect   = canvas.getBoundingClientRect()
+    const scaleX = canvas.width  / rect.width
+    const scaleY = canvas.height / rect.height
+    const mouseX = (event.clientX - rect.left) * scaleX
+    const mouseY = (event.clientY - rect.top)  * scaleY
+
+    const angle = Math.atan2(
+        mouseY - player.y,
+        mouseX - player.x
+    )
+
+    const baseSpeed  = 5
+    const baseRadius = powerUpManager.isBigger ? 14 : 5
+    const baseColor  = powerUpManager.isBigger ? '#ffd56b' : 'white'
+
+    // Helper: create one projectile at a given angle
+    function makeProjectile(shootAngle) {
+        const vel = {
+            x: Math.cos(shootAngle) * baseSpeed,
+            y: Math.sin(shootAngle) * baseSpeed
+        }
+        const p = new Projectile(player.x, player.y, baseRadius, baseColor, vel)
+        if (powerUpManager.isPierce) p.pierce = true
+        return p
     }
 
-    projectiles.push(new Projectile(
-        player.x,
-        player.y,
-          5,
-           'white',
-           velocity
-        
-
-
-    ))
+    if (powerUpManager.isSplit) {
+        // Three projectiles spread ±20° around the aimed angle
+        const spread = Math.PI / 9   // 20 degrees
+        projectiles.push(makeProjectile(angle - spread))
+        projectiles.push(makeProjectile(angle))
+        projectiles.push(makeProjectile(angle + spread))
+    } else {
+        projectiles.push(makeProjectile(angle))
+    }
 })
 
 startgameBtn.addEventListener('click', () =>{
