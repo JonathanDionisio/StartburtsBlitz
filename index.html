@@ -1,41 +1,451 @@
 <link href="https://cdn.jsdelivr.net/npm/flowbite@5.0.0/dist/flowbite.min.css" rel="stylesheet" />
 
-
 <style>
     body {
         margin: 0;
         background: black;
         overflow: hidden;
+        font-family: sans-serif;
     }
 
     canvas {
         display: block;
         cursor: none;
     }
+
+    /* ── Shared panel styles ─────────────────────────────────────── */
+    .panel {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.75);
+        z-index: 10;
+    }
+
+
+    .card h1 {
+        font-size: 2.5rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        margin: 0 0 0.25rem;
+        color: #f9fafb;
+        text-align: center;
+    }
+
+    .card .subtitle {
+        font-size: 2.0rem;
+        color: #6b7280;
+        margin-bottom: 1.5rem;
+        text-align: center;
+    }
+
+    .btn {
+        width: 100%;
+        padding: 0.75rem;
+        border-radius: 9999px;
+        border: none;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+        margin-bottom: 0.75rem;
+        transition: opacity 0.15s;
+    }
+
+    /* Main menu buttons are narrower and centered */
+    #mainMenuEl .btn,
+    #pauseEl .btn {
+        width: 60%;
+        display: block;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .btn:last-child { margin-bottom: 0; }
+    .btn:hover { opacity: 0.85; }
+
+    .btn-primary   { background: #3b82f6; color: white; }
+    .btn-secondary { background: #1f2937; color: #d1d5db; border: 1px solid #374151; }
+    .btn-danger    { background: #ef4444; color: white; }
+
+    /* ── Score display on canvas ─────────────────────────────────── */
+    #scoreEl-wrap {
+        position: fixed;
+        top: 0.5rem;
+        left: 50%;
+        transform: translateX(-50%);
+        color: white;
+        font-size: 0.875rem;
+        z-index: 5;
+        pointer-events: none;
+        display: none;   /* hidden until gameplay starts */
+    }
+
+    /* ── Scoreboard list ─────────────────────────────────────────── */
+    #scoreList {
+        list-style: none;
+        padding: 20;
+        margin: 0 0 1.5rem;
+        text-align: left;
+        max-height: 280px;
+        overflow-y: auto;
+        scrollbar-width: none;        /* Firefox */
+        -ms-overflow-style: none;     /* IE / Edge legacy */
+    }
+
+    #scoreList::-webkit-scrollbar {
+        display: none;                /* Chrome, Safari, Opera */
+    }
+
+    #scoreList li {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.35rem 0;
+        border-bottom: 1px solid #1f2937;
+        font-size: 0.875rem;
+        color: #d1d5db;
+    }
+
+    #scoreList li:last-child { border-bottom: none; }
+
+    #scoreList li span.rank { color: #6b7280; width: 1.5rem; }
+    #scoreList li span.val  { color: #facc15; font-weight: 700; }
+
+    /* ── Audio sliders ───────────────────────────────────────────── */
+    .slider-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+        text-align: left;
+    }
+
+    .slider-row label {
+        font-size: 0.8rem;
+        color: #9ca3af;
+        width: 4.5rem;
+        flex-shrink: 0;
+    }
+
+    .slider-row input[type="range"] {
+        flex: 1;
+        accent-color: #3b82f6;
+    }
+
+    .slider-row .pct {
+        font-size: 0.8rem;
+        color: #f9fafb;
+        width: 2.5rem;
+        text-align: right;
+    }
+
+    /* ── Game title on main menu ─────────────────────────────────── */
+    .game-title {
+        font-size: 3rem;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        color: #60a5fa;
+        text-shadow: 0 0 24px rgba(96,165,250,0.6);
+        margin-bottom: 0.25rem;
+    }
+
+    .game-tagline {
+        font-size: 0.75rem;
+        color: #4b5563;
+        margin-bottom: 2rem;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+    }
+
+    /* ── Name input ──────────────────────────────────────────────── */
+    .name-input-wrap {
+        margin-bottom: 1rem;
+        text-align: left;
+    }
+
+    .name-input-wrap label {
+        display: block;
+        font-size: 0.75rem;
+        color: #9ca3af;
+        margin-bottom: 0.4rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+    }
+
+    .name-input-wrap input {
+        width: 100%;
+        box-sizing: border-box;
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-radius: 0.5rem;
+        color: #f9fafb;
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        padding: 0.6rem 0.75rem;
+        outline: none;
+        transition: border-color 0.15s;
+    }
+
+    .name-input-wrap input:focus {
+        border-color: #3b82f6;
+    }
+
+    .name-input-wrap input::placeholder {
+        color: #4b5563;
+        font-weight: 400;
+        letter-spacing: normal;
+        text-transform: none;
+    }
+
+    .name-error {
+        font-size: 0.75rem;
+        color: #ef4444;
+        margin-top: 0.3rem;
+        min-height: 1rem;
+    }
+
+    /* ── How to play panel ───────────────────────────────────────── */
+    #howToPlayEl .card {
+        
+        
+        border-radius: 1rem;
+        padding: 2rem;
+        width: 100%;
+        max-width: 360px;
+        text-align: center;
+        color: white;
+    }
+
+    #howToPlayEl h2 {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: #f9fafb;
+        margin: 0 0 1.25rem;
+        letter-spacing: 0.05em;
+    }
+
+    .htp-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 1.5rem;
+        text-align: left;
+    }
+
+    .htp-list li {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        padding: 0.6rem 0;
+        border-bottom: 1px solid #1f2937;
+        font-size: 0.875rem;
+        color: #d1d5db;
+        line-height: 1.4;
+    }
+
+    .htp-list li:last-child { border-bottom: none; }
+
+    .htp-icon {
+        font-size: 1.1rem;
+        flex-shrink: 0;
+        width: 1.5rem;
+        text-align: center;
+    }
+
+    /* ── Help icon button on main menu ──────────────────────────── */
+    #howToPlayBtn {
+        position: fixed;
+        top: 0.75rem;
+        right: 0.75rem;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 50%;
+        border: 1px solid #374151;
+        background: #1f2937;
+        color: #9ca3af;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s, color 0.15s;
+        z-index: 20;
+        line-height: 1;
+    }
+
+    #howToPlayBtn:hover {
+        background: #374151;
+        color: #f9fafb;
+    }
+    #pauseEl .card {
+        
+        
+        border-radius: 1rem;
+        padding: 2rem;
+        width: 100%;
+        max-width: 320px;
+        text-align: center;
+        color: white;
+    }
+
+    #pauseEl .game-title {
+        text-align: center;
+        margin-bottom: 0.25rem;
+    }
+
+    #pauseEl .game-tagline {
+        text-align: center;
+        margin-bottom: 1.75rem;
+    }
+
+    #pauseEl .btn {
+        display: block;
+        width: 70%;
+        margin-left: auto;
+        margin-right: auto;
+        margin-bottom: 0.75rem;
+        padding: 0.75rem;
+        border-radius: 9999px;
+        border: none;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s;
+    }
+
+    #pauseEl .btn:last-child { margin-bottom: 0; }
+    #pauseEl .btn:hover { opacity: 0.85; }
 </style>
 
+<!-- ── Live score ──────────────────────────────────────────────────── -->
+<div id="scoreEl-wrap">Score: <span id="scoreEl">0</span></div>
 
-<div class="fixed text-white text-sm ml-2 mt-2 select-none"  ><span>Score: <span id="scoreEl">0</span></div>
-
-<div class="fixed inset-0 flex items-center justify-center" id="modalEl">
-
-<div class="bg-white max-w-md w-full p-6 text-center" > 
-<h1 class="text-4xl font-bold leading-none" id="bigScoreEl">0</h1>
-<p class="text-sm text-gray-700 mb-4">Points</p>
-<div>
-    <button class="bg-blue-500 text-white w-full py-3 rounded-full text-sm" id="startGameBtn">Start Game</button>
+<!-- ── Main menu ──────────────────────────────────────────────────── -->
+<div class="panel" id="mainMenuEl" style="display:flex">
+    <button id="howToPlayBtn" title="How to play">?</button>
+    <div class="card">
+        <div class="game-title">STARBURTS BLITZ</div>
+        <div class="game-tagline"></div>
+        <button class="btn btn-primary" id="startGameBtn">Start Game</button>
+        <button class="btn btn-secondary" id="openScoreboardBtn">Scoreboard</button>
+        <button class="btn btn-secondary" id="openAudioBtn">Audio Options</button>
+    </div>
 </div>
+
+<!-- ── How to play panel ──────────────────────────────────────────── -->
+<div class="panel" id="howToPlayEl" style="display:none">
+    <div class="card">
+        <h2>How to Play</h2>
+        <ul class="htp-list">
+            <li>
+                <span class="htp-icon"></span>
+                <span><strong>WASD</strong> or <strong>Arrow Keys</strong> to move</span>
+            </li>
+            <li>
+                <span class="htp-icon"></span>
+                <span><strong>Left click</strong> to shoot &nbsp;·&nbsp; <strong>Spacebar</strong> to dash</span>
+            </li>
+            <li>
+                <span class="htp-icon"></span>
+                <span>Collect <strong>power-ups</strong> to upgrade your ammo</span>
+            </li>
+            <li>
+                <span class="htp-icon"></span>
+                <span>Shoot as many <strong>homing spheres</strong> as you can before they reach you</span>
+            </li>
+        </ul>
+        <button class="btn btn-secondary" id="closeHowToPlayBtn" style="width:60%;display:block;margin:auto">← Back</button>
+    </div>
 </div>
 
+<!-- ── Pause panel ────────────────────────────────────────────────── -->
+<div class="panel" id="pauseEl" style="display:none">
+    <div class="card">
+        <div class="game-title">PAUSED</div>
+        <div class="game-tagline">ESC to resume</div>
+        <button class="btn btn-primary"   id="resumeBtn">▶ Resume</button>
+        <button class="btn btn-secondary" id="pauseAudioBtn">🔊 Audio Options</button>
+        <button class="btn btn-secondary" id="pauseMenuBtn">↩ Main Menu</button>
+    </div>
+</div>
+
+<!-- ── Game-over modal ────────────────────────────────────────────── -->
+<div class="panel" id="modalEl" style="display:none">
+    <div class="card">
+        <h1 id="bigScoreEl">0</h1>
+        <p class="subtitle">Points this run</p>
+        <button class="btn btn-primary"   id="restartBtn">▶ Play Again</button>
+        <button class="btn btn-secondary" id="gameOverScoreboardBtn">Save to Scoreboard</button>
+        <button class="btn btn-secondary" id="gameOverMenuBtn">↩ Main Menu</button>
+    </div>
+</div>
+
+<!-- ── Save-score panel ───────────────────────────────────────────── -->
+<div class="panel" id="saveScoreEl" style="display:none">
+    <div class="card">
+        <h1 style="font-size:1.75rem;margin-bottom:0.25rem">Save Score</h1>
+        <p class="subtitle" id="saveScoreSubtitle">0 points</p>
+
+        <div class="name-input-wrap">
+            <label for="playerNameInput">Your name</label>
+            <input
+                type="text"
+                id="playerNameInput"
+                maxlength="10"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Enter name"
+            >
+            <div class="name-error" id="nameError"></div>
+        </div>
+
+        <button class="btn btn-primary"   id="confirmSaveBtn"> Save</button>
+        <button class="btn btn-secondary" id="cancelSaveBtn">Back</button>
+    </div>
+</div>
+
+<!-- ── Scoreboard panel ───────────────────────────────────────────── -->
+<div class="panel" id="scoreboardEl" style="display:none">
+    <div class="card">
+        <h1 style="font-size:1.75rem;margin-bottom:0.25rem">Scoreboard</h1>
+        <p class="subtitle">Top 10 all-time scores</p>
+        <ul id="scoreList"></ul>
+        <button class="btn btn-secondary" id="closeScoreboardBtn">Back</button>
+    </div>
+</div>
+
+<!-- ── Audio options panel ────────────────────────────────────────── -->
+<div class="panel" id="audioOptionsEl" style="display:none">
+    <div class="card">
+        <h1 style="font-size:1.75rem;margin-bottom:0.25rem">Audio</h1>
+        <p class="subtitle">Adjust sound levels</p>
+
+        <div class="slider-row">
+            <label>Music</label>
+            <input type="range" id="bgmSlider" min="0" max="100" value="60">
+            <span class="pct" id="bgmPct">60%</span>
+        </div>
+
+        <div class="slider-row">
+            <label>Effects</label>
+            <input type="range" id="sfxSlider" min="0" max="100" value="60">
+            <span class="pct" id="sfxPct">60%</span>
+        </div>
+
+        <button class="btn btn-secondary" id="closeAudioBtn">Back</button>
+    </div>
 </div>
 
 <canvas></canvas>
 
-<script 
-src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js" 
-integrity="sha512-VMHB/Dy1/3d+djJPdMhxbplbZgbfPNHy+yWCxB1MSrwUEcNE+gnviL/DwlGsh9wwobnRTiQc6ChK2ZoJamshXA=="
- crossorigin="anonymous" 
- referrerpolicy="no-referrer"></script>
+<script
+    src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js"
+    integrity="sha512-VMHB/Dy1/3d+djJPdMhxbplbZgbfPNHy+yWCxB1MSrwUEcNE+gnviL/DwlGsh9wwobnRTiQc6ChK2ZoJamshXA=="
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"></script>
 
 <script src="./player.js"></script>
 <script src="./enemy.js"></script>

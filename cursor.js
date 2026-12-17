@@ -2,10 +2,10 @@
 // Crosshair images — one per power-up variant + default
 // ─────────────────────────────────────────────────────────────────────────────
 const crosshairImages = {
-    default: loadImage('./crosshair.png'),
-    pierce:  loadImage('./crosshairRED.png'),
-    split:   loadImage('./crosshairGreen.png'),
-    bigger:  loadImage('./crosshairYellow.png'),
+    default: loadImage('./asset/art/crosshair.png'),
+    pierce:  loadImage('./asset/art/crosshairRED.png'),
+    split:   loadImage('./asset/art/crosshairGreen.png'),
+    bigger:  loadImage('./asset/art/crosshairYellow.png'),
 }
 
 function loadImage(src) {

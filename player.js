@@ -1,6 +1,6 @@
 // Preload spaceship sprite
 const shipImage = new Image()
-shipImage.src = './spaceship.png'
+shipImage.src = './asset/art/spaceship.png'
 
 class Player {
     constructor(x, y, radius, color) {
@@ -145,6 +145,7 @@ const keys = {
     a: { pressed: false },
     s: { pressed: false },
     d: { pressed: false },
+    ' ': { pressed: false },   // Spacebar — tracked so init() can reset it
 }
 
 window.addEventListener('keydown', (e) => {
@@ -152,16 +153,19 @@ window.addEventListener('keydown', (e) => {
         keys[e.key].pressed = true
     }
 
-    // Shift triggers dash in current movement direction
-    if (e.key === 'Shift') {
+    // Spacebar triggers dash — initial press only (not key-repeat),
+    // and only while a game is actively running
+    if (e.key === ' ' && !e.repeat && animationId !== null) {
+        e.preventDefault()   // prevent page scroll
+
         let dirX = 0
         let dirY = 0
 
         if (keys.ArrowRight.pressed || keys.d.pressed) dirX = 1
-        else if (keys.ArrowLeft.pressed  || keys.a.pressed) dirX = -1
+        else if (keys.ArrowLeft.pressed || keys.a.pressed) dirX = -1
 
-        if (keys.ArrowDown.pressed  || keys.s.pressed) dirY = 1
-        else if (keys.ArrowUp.pressed   || keys.w.pressed) dirY = -1
+        if (keys.ArrowDown.pressed || keys.s.pressed) dirY = 1
+        else if (keys.ArrowUp.pressed || keys.w.pressed) dirY = -1
 
         // If not moving, dash toward the cursor instead
         if (dirX === 0 && dirY === 0) {
@@ -170,7 +174,7 @@ window.addEventListener('keydown', (e) => {
                 dirX = (mouse.x - player.x) / len
                 dirY = (mouse.y - player.y) / len
             } else {
-                dirY = -1  // last-resort fallback
+                dirY = -1
             }
         }
 
