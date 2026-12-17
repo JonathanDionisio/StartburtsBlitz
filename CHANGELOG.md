@@ -4,6 +4,255 @@ All changes and modifications made to the project are documented here in reverse
 
 ---
 
+## [2026-12-17] — How to Play Panel
+
+### Modified: `index.html` + `index.js`
+
+Added a **?** icon button fixed to the top-right corner of the screen. Clicking it opens a How to Play panel from the main menu.
+
+**`index.html` — new elements:**
+
+- `#howToPlayBtn` — circular icon button, `position: fixed; top: 0.75rem; right: 0.75rem`, `z-index: 20` so it sits above all panels. Placed outside the menu card so the card layout is unaffected.
+- `#howToPlayEl` — new panel using the same `.panel` overlay system. Contains a styled list (`.htp-list`) with four instruction rows, each with an emoji icon and a short description:
+
+| Icon | Instruction |
+|---|---|
+| 🕹️ | WASD or Arrow Keys to move |
+| 🖱️ | Left click to shoot · Right click to dash |
+| ⚡ | Collect power-ups to upgrade your ammo |
+| 🎯 | Shoot homing spheres before they reach you |
+
+**`index.js` — wiring:**
+- `howToPlayEl` added to DOM refs, `showPanel` hide list, and the shoot-click guard
+- `howToPlayBtn` click → sets `_prevPanel = mainMenuEl`, shows the panel
+- `closeHowToPlayBtn` click → returns to main menu
+
+---
+
+## [2026-12-17] — Dash Remapped to Right-Click
+
+### Modified: `player.js`
+
+Replaced the Shift key dash trigger with right mouse button.
+
+| Before | After |
+|---|---|
+| `Shift` key (keydown) | Right-click (`contextmenu` event) |
+
+**Changes:**
+- `Shift` removed from the `keys` tracking object — no longer needed
+- The `keydown` Shift handler removed entirely
+- New `contextmenu` listener added on `window`: calls `e.preventDefault()` to suppress the browser's native right-click menu, then triggers `player.dash()` using the same direction logic as before (held movement keys → cursor direction fallback)
+- `animationId === null` guard retained so right-click does nothing while on menus or the game-over screen
+- The `!e.repeat` guard is no longer needed — mouse events don't repeat
+
+---
+
+## [2026-12-17] — Pause Menu, Bug Fixes & Input Corrections
+
+### New panel: Pause (`#pauseEl`) — `index.html` + `index.js`
+
+Pressing **Escape** during gameplay pauses the game and shows an overlay panel with three options:
+
+| Button | Action |
+|---|---|
+| ▶ Resume | Resumes the game (also triggered by Escape again) |
+| 🔊 Audio Options | Opens the audio panel; Back returns to the pause panel |
+| ↩ Main Menu | Stops BGM and returns to the main menu |
+
+**How pause works (`index.js`):**
+- `pauseGame()` — cancels `animationId`, clears `enemyInterval`, pauses BGM, resets all held key states, shows the pause panel. The canvas is **not** cleared — the frozen frame stays visible behind the overlay.
+- `resumeGame()` — hides the panel, resumes BGM, restarts `animate()` and `spawnEnemies()`
+- `isPaused` flag prevents Escape from double-firing
+- The shoot-click guard updated to include `pauseEl`
+
+**Pause panel styling (`index.html`):**
+- Scoped entirely under `#pauseEl` — no shared styles touched
+- Card: `max-width: 320px`, dark background, centered text
+- Buttons: `width: 70%`, centered with `margin: auto`
+- Title and tagline explicitly `text-align: center`
+
+---
+
+### Bug fix — Enemy count accumulating across restarts (`index.js`)
+
+`startGame()` was calling `animate()` and `spawnEnemies()` without cancelling the previous game's loops first. Each restart stacked an additional `setInterval` spawner and a second `requestAnimationFrame` loop on top of the old ones.
+
+**Fix:** `init()` now calls `cancelAnimationFrame(animationId)` and `clearInterval(enemyInterval)` before resetting state, and sets both to `null`. Subsequent calls to `animate()` and `spawnEnemies()` start clean.
+
+---
+
+### Bug fix — Dash velocity carrying into new game (`index.js` + `player.js`)
+
+If movement keys were held when the player died, those keys remained `pressed: true` in the global `keys` object, causing the new player to immediately move in that direction. Additionally the browser fires repeated `keydown` events while Shift was held — the first repeat on the new player (which had `_lastDashTime = -Infinity`) instantly triggered a dash.
+
+**Fixes:**
+- `init()` iterates `Object.keys(keys)` and sets every entry to `pressed: false`, clearing all held-key state before each new game
+- `Shift` added to the `keys` object so it was included in that reset
+- `!e.repeat` guard added to the Shift handler so only the initial press fires a dash, not auto-repeated events
+- `animationId !== null` guard on the Shift handler prevents dashes from firing while between games
+
+*(Shift has since been replaced by right-click — see entry above.)*
+
+---
+
+### Bug fix — WASD stopped working (`index.js`)
+
+A previous fix called `document.activeElement.blur()` inside `showPanel(null)` to strip focus from the name input field. This caused the browser `window` to lose focus in some cases, stopping `keydown`/`keyup` events from firing — WASD events were silently dropped while arrow keys still worked because browsers handle them differently at the OS level.
+
+**Fix:** Removed the blanket `blur()` from `showPanel`. Instead, `playerNameInput.blur()` is called precisely where the save panel closes — in the Save button handler, the Back button handler, and at the top of `startGame()`.
+
+---
+
+## [2026-12-17] — Named Scoreboard Entries & Save Score Flow
+
+### Modified: `index.html`
+
+- Renamed the game-over **Scoreboard** button to **🏆 Save to Scoreboard**
+- Added a new **Save Score panel** (`#saveScoreEl`) between the game-over modal and the scoreboard:
+  - Shows the final score as a subtitle ("_N_ points")
+  - Name input field: `maxlength="10"`, spaces blocked at the `keydown` level, value auto-uppercased as the player types
+  - Inline error message (`#nameError`) shown if the player tries to save with an empty name
+  - **✔ Save** button commits the entry and navigates to the scoreboard
+  - **← Back** button returns to the game-over modal without saving
+
+### Modified: `index.js`
+
+**Scoreboard data model change:**
+
+| Before | After |
+|---|---|
+| `localStorage` stored plain numbers: `[1200, 800, ...]` | Stores objects: `[{ name: "ACE", score: 1200 }, ...]` |
+
+- `saveScore(name, value)` — takes a player name alongside the score; sorts by `entry.score` descending
+- `renderScoreboard()` — now displays `entry.name` in bold beside the score; crown emoji on rank 1
+
+**New panel and helpers:**
+- `saveScoreEl` DOM reference added
+- `showPanel()` updated to also hide `saveScoreEl`
+- `openSaveScore()` — sets the subtitle to the current score, clears the input and error, shows the panel, and focuses the input
+- `gameOverScoreboardBtn` now calls `openSaveScore()` instead of `openScoreboard()`
+
+**Name input enforcement:**
+- `keydown` listener prevents the space key from being typed
+- `input` listener strips any whitespace that slips through (e.g. paste) and uppercases the value
+
+**Score saving moved to explicit player action:**
+- `_triggerPlayerDeath` no longer calls `saveScore()` automatically — the score is only persisted when the player fills in a name and clicks Save
+- `endGame()` cleaned up to remove the leftover `saveScore()` call
+
+---
+
+## [2026-12-17] — Main Menu, Scoreboard & Audio Options
+
+### Modified: `index.html`
+
+Replaced the single start/game-over modal with a full main menu screen and four distinct panels:
+
+| Panel | ID | Purpose |
+|---|---|---|
+| Main menu | `#mainMenuEl` | Shown at launch — Start Game, Scoreboard, Audio Options |
+| Game-over modal | `#modalEl` | Shown on death — Play Again, Scoreboard, Main Menu |
+| Scoreboard | `#scoreboardEl` | Top 10 all-time scores from localStorage |
+| Audio options | `#audioOptionsEl` | Separate sliders for Music and Effects volume |
+
+**Main menu design:**
+- Game title "SPACER" in large blue text with a glow effect
+- Three buttons: **▶ Start Game**, **🏆 Scoreboard**, **🔊 Audio Options**
+- Dark card layout (`#111827` background, rounded corners, subtle border)
+
+**Audio options panel:**
+- Music slider — controls BGM volume (0–100%)
+- Effects slider — controls SFX volume (0–100%)
+- Live percentage display next to each slider updates as the slider moves
+
+**Scoreboard panel:**
+- Lists up to 10 entries with rank, label, and score in gold
+- Crown emoji (👑) highlights the top score
+- Empty state message when no scores have been recorded yet
+
+---
+
+### Modified: `sound.js`
+
+Added background music support and split the single `volume` property into two separate controls.
+
+**New BGM audio:**
+- `_bgm` — `new Audio('./asset/audio/bgm.mp3')` with `loop = true` and `preload = 'auto'`
+- `startBGM()` — resets playback to the start and plays; silently ignores autoplay policy blocks
+- `stopBGM()` — pauses and resets to the beginning
+
+**Volume split:**
+
+| Property | Before | After |
+|---|---|---|
+| `volume` (single) | `0.6` applied to all audio | Removed |
+| `sfxVolume` | — | `0.6` default; applied to every SFX clone on play |
+| `bgmVolume` | — | `0.6` default; applied to `_bgm.volume` immediately on set |
+
+Both properties have getters and setters. Setting `bgmVolume` takes effect on the currently-playing BGM immediately.
+
+---
+
+### Modified: `index.js`
+
+**Menu navigation:**
+- `showPanel(el)` — hides all four panels then shows the target; pass `null` to hide everything (during active gameplay)
+- `openScoreboard(fromPanel)` — renders the scoreboard and shows the panel; records `fromPanel` so the back button returns to the correct place
+- `openAudio(fromPanel)` — same pattern for the audio panel
+- `closeOverlay()` — returns to `_prevPanel` if set, otherwise to the main menu
+
+**Game lifecycle changes:**
+
+| Event | Before | After |
+|---|---|---|
+| Game start | `startgameBtn` click → `init()` + `animate()` + `spawnEnemies()` | Same, plus `showPanel(null)` and `soundManager.startBGM()` |
+| Player death | Showed modal directly | Saves score to localStorage, then shows game-over modal via `showPanel(modalEl)` |
+| Return to menu | No option existed | **Main Menu** button on game-over modal calls `showPanel(mainMenuEl)` + `soundManager.stopBGM()` |
+
+**Scoreboard persistence:**
+- Scores stored under localStorage key `spacer_scores` as a JSON array
+- `saveScore(value)` — appends, sorts descending, trims to top 10, persists
+- `loadScores()` — returns the stored array, or `[]` on parse error
+- `renderScoreboard()` — builds the `<ul>` list from `loadScores()`; shows an empty-state message when the array is empty
+
+**Click-to-shoot guard:**
+- The global `click` listener now returns early if any panel is currently visible, preventing accidental shots when clicking menu buttons
+
+**Enemy interval tracking:**
+- `enemyInterval` stored from `setInterval` in `spawnEnemies()` and cleared with `clearInterval` on player death — enemies stop spawning after game over
+
+**Asset table update** — `bgm.mp3` added to `asset/audio/`:
+
+```
+└── asset/audio/
+    ├── bgm.mp3         ← NEW — looping background music
+    ├── shoot.mp3
+    ...
+```
+
+---
+
+## [2026-12-17] — Player Death Explosion
+
+### Modified: `index.js`
+
+When the player collides with an enemy, the game now plays a full explosion animation before showing the game-over modal.
+
+**How it works:**
+
+1. `cancelAnimationFrame` is called immediately — all enemies freeze in place
+2. `_triggerPlayerDeath()` spawns **120 particles** at the player's position using the same `Particle` class used for enemy hit effects
+   - Radius: 1–4 px (randomised)
+   - Color: orange/yellow hue range (`hsl(0–60, 100%, 65%)`) for a fireball feel
+   - Velocity: randomised spread up to ±7 px/frame in both axes
+3. A dedicated `explodeLoop()` runs — it only draws and updates the death particles (enemies are frozen, the player sprite is gone)
+4. Once every particle's `alpha` reaches 0, the loop ends and the game-over modal appears
+
+**Result:** enemies stop, the player bursts into a dramatic fireball, then the UI shows the final score.
+
+---
+
 ## [2026-12-17] — Sound Manager
 
 ### New File: `sound.js`
@@ -409,11 +658,22 @@ Canvas/Game/
 ├── enemy.js            — Enemy class, homing movement logic
 ├── powerup.js          — Power-up spawning, pickup, effect stacking, HUD indicators
 ├── cursor.js           — Canvas crosshair, beat effect on click, power-up color variants
+├── sound.js            — Sound manager, all game audio events
 ├── spaceship.png       — Player sprite (60×60, points up)
 ├── crosshair.png       — Default crosshair cursor (60×60)
 ├── crosshairRED.png    — Pierce variant crosshair (60×60)
 ├── crosshairGreen.png  — Split variant crosshair (60×60)
-└── crosshairYellow.png — Bigger variant crosshair (60×60)
+├── crosshairYellow.png — Bigger variant crosshair (60×60)
+└── asset/audio/        — All game sound files (mp3)
+    ├── bgm.mp3
+    ├── shoot.mp3
+    ├── pierce.mp3
+    ├── split.mp3
+    ├── big.mp3
+    ├── dash.mp3
+    ├── enemy boom.mp3
+    ├── power up.mp3
+    └── death.mp3
 ```
 
 ---
